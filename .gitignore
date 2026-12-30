@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.blend[1-9]
+.DS_Store
+Thumbs.db
+dist/
+surface_paint_overscan/

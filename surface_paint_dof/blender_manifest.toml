@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+id = "surface_paint_dof"
+version = "0.4.0"
+name = "Surface Paint DOF"
+tagline = "Camera-driven painterly focus for Cycles"
+maintainer = "bevelbug"
+type = "add-on"
+tags = ["Compositing", "Render"]
+blender_version_min = "5.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Write cropped render frames to the overscan folder you choose"
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "*.pyc", "*.blend1"]
