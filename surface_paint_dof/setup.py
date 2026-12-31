@@ -3,7 +3,7 @@ import uuid
 
 import bpy
 
-from . import graph, overscan
+from . import graph, looks, overscan
 
 OWNER = 'surface_paint_owner'
 ANCHOR_SCALE = 'surface_paint_anchor_scale_offset'
@@ -179,6 +179,7 @@ def build(context):
                 aov.name, aov.type = token + name, kind
             count = anchors(context, layer, s.tracking, token, s.anchor_mode)
         layer.update_render_passes()
+        looks.initialize(s)
         graph.build(scene, effect, bool(count), bool(protected) or s.protect_grease)
         root.interface.new_socket(name='Image', in_out='OUTPUT', socket_type='NodeSocketColor')
         render = graph.node(root, 'CompositorNodeRLayers', 'Cycles Render')

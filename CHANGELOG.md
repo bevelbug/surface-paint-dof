@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- Added **Larger Far Strokes**, an optional coarser brush behind focus. It starts at zero.
+
+## 0.5.0
+
+- Added **Stable Under Lighting** and separate settings for each brush style.
+- Kept existing shots on their saved brush settings when upgrading.
+
 ## 0.4.0
 
 - Added **Boil Amount** and **Hold Frames** for stepped brush variation that follows the surface.

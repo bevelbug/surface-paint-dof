@@ -16,6 +16,12 @@ TOPICS = (
         'Use Object Space for rigid props and Active UV for deforming meshes. Select a tracked prop to adjust its Anchor Scale.',
         'Use Keep Sharp Collection for mesh outlines and curves. Use Keep Grease Pencil Sharp for native Grease Pencil.',
     )),
+    ('LOOK', 'Brush Styles and Lighting', (
+        'Each brush style remembers its Stroke Size, Shape Simplification, and Stroke Definition in this scene.',
+        'Larger Far Strokes blends in a larger brush deep behind focus. It starts at zero. Paint Amount still controls the overall effect, and Focus Falloff controls how far away the larger marks come in.',
+        'Stable Under Lighting keeps the stroke guide attached to the surface through lighting changes. Lights still shape and color the paint.',
+        'When you update a setup from before 0.5, each style starts with your saved settings and Stable Under Lighting starts off. Turn it on in Paint Look when you want to use it.',
+    )),
     ('BOIL', 'Paint Boil', (
         'Try Boil Amount at 15% and Hold Frames at 3. Higher Amount makes the brush marks change more. Higher Hold Frames slows the changes.',
         'The paint pattern changes on the held steps while the surface continues to move every frame. Set Amount to zero for steady brushwork.',
@@ -31,7 +37,7 @@ TOPICS = (
 class SPF_OT_help(bpy.types.Operator):
     bl_idname = 'surface_paint_dof.help'
     bl_label = 'Surface Paint Help'
-    bl_description = 'Read setup, tracking, paint boil, and overscan tips'
+    bl_description = 'Read help for focus, brush styles, tracking, paint boil, and overscan'
 
     topic: bpy.props.EnumProperty(name='Topic', items=[(key, title, '') for key, title, _ in TOPICS])
 

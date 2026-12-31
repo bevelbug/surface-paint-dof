@@ -14,7 +14,9 @@ Surface Paint uses its own compositor output. **Advanced → Restore Previous Co
 
 - **Brush Style** switches between Watercolor and Oil Paint from Blender Essentials, or Low Texture. Low Texture keeps the watercolor brush pattern and gives it quieter marks and simpler color shapes.
 - **Stroke Size** sets the overall scale of the brushwork. **Scale with Resolution** treats this size as a 1080p reference and scales the pixel footprint to your render height. Leave it off to use fixed pixel sizes.
-- **Shape Simplification** groups small details into larger shapes. **Stroke Definition** controls how strongly individual marks shape the paint. Paint Look settings take effect on the next render.
+- **Shape Simplification** groups small details into larger shapes. **Stroke Definition** controls how strongly individual marks shape the paint. Each style remembers its own size, simplification, and definition in the scene. Paint Amount, focus, resolution scaling, and boil still apply to the whole shot.
+- **Stable Under Lighting** keeps the brush guide on the surface as lights change. The paint still takes its color and shading from the render. New setups start with this enabled. If you update a setup from before 0.5, it starts off to preserve the look, and each brush style starts with the old shared values. Any existing brush animation stays in place.
+- **Larger Far Strokes** blends in a larger brush deep behind the focus plane. The slider starts at zero. Paint Amount still controls the overall effect, and Focus Falloff controls how far away those marks appear. Focus pulls fade the larger marks in or out at a fixed size. This uses an extra paint pass while enabled.
 - **Boil Amount** varies the brush shape while keeping its surface anchor. Try **15%** with a **3-frame hold** for a subtle stepped look. Higher amounts change the marks more. Longer holds slow down the changes. Surface tracking and camera focus continue updating each frame.
 
 ## Overscan for camera pans

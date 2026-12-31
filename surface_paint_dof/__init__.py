@@ -1,16 +1,17 @@
 """Camera-driven painterly focus for Cycles."""
 
 import bpy
-from bpy.props import BoolProperty, BoolVectorProperty, EnumProperty, FloatProperty, IntProperty, IntVectorProperty, PointerProperty, StringProperty
+from bpy.props import (BoolProperty, BoolVectorProperty, EnumProperty, FloatProperty,
+                       FloatVectorProperty, IntProperty, IntVectorProperty, PointerProperty, StringProperty)
 from bpy.types import Operator, Panel, PropertyGroup
 
-from . import overscan, setup
+from . import looks, overscan, setup
 from .help_ui import SPF_OT_help
 
 
 def update_brush_style(settings, _context):
     root = settings.root
-    if (root and root.get('surface_paint_revision') == setup.graph.REVISION
+    if (root and root.get('surface_paint_revision', 0) >= 3
             and root.get('surface_paint_scene') == settings.id_data and settings.effect and settings.effect.is_editable):
         setup.graph.brush_style(settings.effect, settings.brush_style)
 
@@ -37,17 +38,25 @@ class SPF_Settings(PropertyGroup):
                                description='Half-width of the region kept sharp, measured from camera focus')
     falloff: FloatProperty(name='Focus Falloff', default=3, min=.01, soft_max=40, subtype='DISTANCE',
                            description='Distance from the sharp zone to full paint')
-    stroke_size: IntProperty(name='Stroke Size', default=14, min=2, max=64,
-                             description='Brush size in pixels. With resolution scaling, this is the size at 1080p')
     brush_style: EnumProperty(name='Brush Style', items=(
         ('WATERCOLOR', 'Watercolor', 'Soft pigment shapes with visible brushwork', 0),
         ('OIL', 'Oil Paint', 'Use the Oil Paint stroke pattern from Blender Essentials', 1),
         ('LOW_TEXTURE', 'Low Texture', 'Quiet stroke edges and simplify small details into larger color shapes', 2),
     ), default='WATERCOLOR', options=set(), update=update_brush_style)
-    simplification: FloatProperty(name='Shape Simplification', default=3.0, min=0.0, max=8.0,
-                                  description='Group small details into larger shapes. Low Texture adds more simplification')
-    stroke_definition: FloatProperty(name='Stroke Definition', default=.60, min=0.0, max=1.0, subtype='FACTOR',
-                                     description='How closely paint follows each brush mark. Lower values soften individual marks')
+    watercolor: PointerProperty(type=looks.SPF_BrushLook)
+    oil: PointerProperty(type=looks.SPF_BrushLook)
+    low_texture: PointerProperty(type=looks.SPF_BrushLook)
+    stable_lighting: BoolProperty(name='Stable Under Lighting', default=True, options=set(),
+                                  description='Use the surface-tracked stroke pattern to guide paint. Lights still control the color and shading')
+    far_strokes: FloatProperty(name='Larger Far Strokes', default=0., min=0., max=1., subtype='FACTOR',
+                               description='Blend in larger surface-tracked marks deep behind focus. Zero keeps the original brushwork')
+    looks_initialized: BoolProperty(options={'HIDDEN'})
+    use_legacy_look: BoolProperty(options={'HIDDEN'})
+    legacy_look: FloatVectorProperty(size=3, options={'HIDDEN'})
+    # Keep the original RNA paths available to saved compositors and animation.
+    stroke_size: IntProperty(default=14, min=2, max=64, options={'HIDDEN', 'ANIMATABLE'})
+    simplification: FloatProperty(default=3., min=0., max=8., options={'HIDDEN', 'ANIMATABLE'})
+    stroke_definition: FloatProperty(default=.60, min=0., max=1., subtype='FACTOR', options={'HIDDEN', 'ANIMATABLE'})
     scale_with_resolution: BoolProperty(name='Scale with Resolution', options=set(),
                                         description='Scale the pixel footprint from 1080p while keeping stroke placement anchored')
     boil_amount: FloatProperty(name='Boil Amount', default=0., min=0., max=1., subtype='FACTOR',
@@ -175,9 +184,19 @@ class SPF_PT_main(Panel):
         if body:
             body.use_property_split = True
             body.prop(settings, 'brush_style')
-            body.prop(settings, 'stroke_size')
-            body.prop(settings, 'simplification')
-            body.prop(settings, 'stroke_definition', slider=True)
+            revision = settings.root.get('surface_paint_revision', 0) if settings.root else setup.graph.REVISION
+            if settings.looks_initialized and revision >= 5:
+                look = getattr(settings, looks.PROFILES[settings.brush_style][0])
+                body.prop(look, 'stroke_size')
+                body.prop(look, 'simplification')
+                body.prop(look, 'stroke_definition', slider=True)
+                body.prop(settings, 'stable_lighting')
+                if revision == setup.graph.REVISION:
+                    body.prop(settings, 'far_strokes', slider=True)
+            elif settings.root:
+                body.prop(settings, 'stroke_size', text='Stroke Size')
+                body.prop(settings, 'simplification', text='Shape Simplification')
+                body.prop(settings, 'stroke_definition', text='Stroke Definition', slider=True)
             body.prop(settings, 'scale_with_resolution')
             body.separator()
             body.prop(settings, 'boil_amount', slider=True)
@@ -224,7 +243,7 @@ class SPF_PT_main(Panel):
                 body.operator('surface_paint_dof.remove')
 
 
-CLASSES = (SPF_Settings, SPF_OT_build, SPF_OT_remove, SPF_OT_overscan, SPF_OT_help, SPF_PT_main)
+CLASSES = (looks.SPF_BrushLook, SPF_Settings, SPF_OT_build, SPF_OT_remove, SPF_OT_overscan, SPF_OT_help, SPF_PT_main)
 
 
 def register():

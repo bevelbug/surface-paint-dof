@@ -4,9 +4,11 @@ from pathlib import Path
 
 import bpy
 
-ASSET = 'spf_brush_asset'
-REVISION = 4
-BRUSH_NODES = ('Fine Brushwork', 'Broad Brushwork')
+from . import looks
+
+ASSET = 'spf_brush_asset_stable_guide'
+REVISION = 6
+BRUSH_NODES = ('Fine Brushwork', 'Broad Brushwork', 'Far Brushwork')
 
 
 def node(tree, kind, label):
@@ -79,10 +81,10 @@ def soften(tree, label, image, radius):
 
 def control(tree, scene, label, prop):
     out = node(tree, 'ShaderNodeValue', label).outputs[0]
-    settings = scene.surface_paint_dof
-    value = getattr(settings, prop)
+    path = 'surface_paint_dof.' + prop
+    value = scene.path_resolve(path)
     if isinstance(value, str):
-        value = settings.bl_rna.properties[prop].enum_items[value].value
+        value = scene.surface_paint_dof.bl_rna.properties[prop].enum_items[value].value
     out.default_value = value
     d = out.driver_add('default_value').driver
     d.type = 'AVERAGE'
@@ -90,8 +92,39 @@ def control(tree, scene, label, prop):
     v.type = 'SINGLE_PROP'
     v.targets[0].id_type = 'SCENE'
     v.targets[0].id = scene
-    v.targets[0].data_path = 'surface_paint_dof.' + prop
+    v.targets[0].data_path = path
     return out
+
+
+def brush_controls(tree, scene):
+    settings = scene.surface_paint_dof
+    style = control(tree, scene, 'Brush Style', 'brush_style')
+    oil = math(tree, 'Oil Preset', 'COMPARE', style, 1.)
+    low_texture = math(tree, 'Low Texture Preset', 'GREATER_THAN', style, 1.5)
+    values = []
+    for index, (prop, label) in enumerate(zip(looks.CHANNELS, ('Stroke Size', 'Shape Simplification', 'Stroke Definition'))):
+        watercolor_value, oil_value, low_value = (
+            control(tree, scene, f'{style_name} {label}', f'{path}.{prop}')
+            for style_name, (path, _) in zip(('Watercolor', 'Oil', 'Low Texture'), looks.PROFILES.values()))
+        # The style selectors and all three inputs are uniform scalars.
+        choice = node(tree, 'ShaderNodeMix', 'Watercolor or Oil ' + label)
+        for name, value in (('Factor', oil), ('A', watercolor_value), ('B', oil_value)):
+            put(tree, choice.inputs[name], value)
+        low_choice = node(tree, 'ShaderNodeMix', 'Active ' + label)
+        for name, value in (('Factor', low_texture), ('A', choice.outputs[0]), ('B', low_value)):
+            put(tree, low_choice.inputs[name], value)
+        value = low_choice.outputs[0]
+        if settings.use_legacy_look:
+            legacy = control(tree, scene, 'Original ' + label, prop)
+            offset = math(tree, label + ' Offset', 'SUBTRACT', value, settings.legacy_look[index])
+            value = math(tree, label + ' with Animation', 'ADD', legacy, offset)
+            limits = looks.SPF_BrushLook.bl_rna.properties[prop]
+            bounded = node(tree, 'ShaderNodeClamp', label + ' Limits')
+            for name, val in (('Value', value), ('Min', limits.hard_min), ('Max', limits.hard_max)):
+                put(tree, bounded.inputs[name], val)
+            value = bounded.outputs[0]
+        values.append(value)
+    return *values, low_texture
 
 
 def load_asset():
@@ -106,6 +139,24 @@ def load_asset():
     group = dst.node_groups[0]
     group.name = 'Surface Paint · Essentials Filter'
     group[ASSET] = True
+    # Bypass image feedback in the two stroke guide paths (the coordinate
+    # shift and the sample weights). Sharpness still sets the blur threshold.
+    # Append our own copy so existing compositors keep the original asset.
+    socket = group.interface.new_socket(name='Stable Under Lighting', in_out='INPUT', socket_type='NodeSocketBool')
+    exposed = node(group, 'NodeGroupInput', 'Surface Paint Guide Settings')
+    for output in exposed.outputs:
+        output.hide = output.identifier != socket.identifier
+    native_strength = group.nodes['Math.042'].outputs[0]
+    destinations = [link.to_socket for link in native_strength.links]
+    stable = exposed.outputs[socket.name]
+    use_image = math(group, 'Use Image Detail for Stroke Guide', 'SUBTRACT', 1., stable)
+    put(group, group.nodes['Mix'].inputs['Factor'], use_image)
+    strength = math(group, 'Image Detail in Stroke Guide', 'MULTIPLY', native_strength, use_image)
+    for target in destinations:
+        put(group, target, strength)
+    exposed.location = (-400, -1350)
+    use_image.node.location = (-175, -1350)
+    strength.node.location = (50, -1350)
     return group
 
 
@@ -151,13 +202,13 @@ def scaled_brush(tree, label, original_size, position, resolution):
     return pixels, coords.outputs[0], correction
 
 
-def brush(tree, label, asset, image, size, position, tracking_depth, simplification, definition, pooling):
+def brush(tree, label, asset, image, size, position, tracking_depth, simplification, definition, pooling, stable):
     paint = node(tree, 'CompositorNodeGroup', label)
     paint.node_tree = asset
     for key, value in (('Image', image), ('Position', position), ('Use Tracking', True),
                        ('Depth', tracking_depth), ('Size', size), ('Accidental Colors', 0.0), ('Edge Breakup', 0),
                        ('Overlay Texture', 0.0), ('Pooling', pooling), ('Sharpness', definition),
-                       ('Simplification', simplification)):
+                       ('Simplification', simplification), ('Stable Under Lighting', stable)):
         put(tree, paint.inputs[key], value)
     return paint.outputs
 
@@ -181,18 +232,24 @@ def boil(tree, scene, position, focus, size):
     offset.operation = 'SUBTRACT'
     put(tree, offset.inputs[0], noise.outputs['Color'])
     offset.inputs[1].default_value = (.5, .5, .5)
-    strength = math(tree, 'Visible Boil', 'MULTIPLY', focus, amount)
     radius = math(tree, 'Boil Radius by Stroke Size', 'MULTIPLY', size, .006)
-    movement = node(tree, 'ShaderNodeVectorMath', 'Boil Displacement')
-    movement.operation = 'SCALE'
-    put(tree, movement.inputs[0], offset.outputs[0])
-    put(tree, movement.inputs['Scale'], math(tree, 'Boil Displacement Scale', 'MULTIPLY', radius, strength))
-    result = node(tree, 'ShaderNodeVectorMath', 'Boiled Surface Coordinates')
-    result.operation = 'ADD'
-    put(tree, result.inputs[0], position)
-    put(tree, result.inputs[1], movement.outputs[0])
     enabled = math(tree, 'Boil Enabled', 'GREATER_THAN', amount, 0)
-    return switch(tree, 'Zero Boil Bypass', enabled, position, result.outputs[0])
+
+    def coordinates(prefix, strength):
+        movement = node(tree, 'ShaderNodeVectorMath', prefix + ' Boil Displacement')
+        movement.operation = 'SCALE'
+        put(tree, movement.inputs[0], offset.outputs[0])
+        put(tree, movement.inputs['Scale'], math(tree, prefix + ' Boil Scale', 'MULTIPLY', radius, strength))
+        result = node(tree, 'ShaderNodeVectorMath', prefix + ' Boiled Coordinates')
+        result.operation = 'ADD'
+        put(tree, result.inputs[0], position)
+        put(tree, result.inputs[1], movement.outputs[0])
+        return switch(tree, prefix + ' Boil Bypass', enabled, position, result.outputs[0])
+
+    strength = math(tree, 'Visible Boil', 'MULTIPLY', focus, amount)
+    # Far paint fades through the depth mask. Keep the boil held at the same
+    # scale there, so a focus pull cannot also move its stroke coordinates.
+    return coordinates('Base', strength), coordinates('Far', amount)
 
 
 def build(scene, tree, has_anchors, has_protected):
@@ -214,7 +271,7 @@ def build(scene, tree, has_anchors, has_protected):
     amount = control(tree, scene, 'Paint Amount', 'amount')
     sharp_width = control(tree, scene, 'Sharp Zone', 'sharp_width')
     falloff = control(tree, scene, 'Focus Falloff', 'falloff')
-    size = control(tree, scene, 'Stroke Size', 'stroke_size')
+    size, simplify, definition, low_texture = brush_controls(tree, scene)
     preview = control(tree, scene, 'Render Preview', 'diagnostic')
 
     scale_with_resolution = control(tree, scene, 'Scale with Resolution', 'scale_with_resolution')
@@ -293,15 +350,12 @@ def build(scene, tree, has_anchors, has_protected):
     rim_weight = math(tree, 'Paint Outside Sharp Rim', 'SUBTRACT', 1., rim)
     focus = math(tree, 'Final Focus Mask', 'MULTIPLY', focus, rim_weight)
     weight = math(tree, 'Visible Paint Amount', 'MULTIPLY', focus, amount)
-    position = boil(tree, scene, position, focus, size)
+    position, far_position = boil(tree, scene, position, focus, size)
 
-    # Both layers use fixed brush sizes and the same surface coordinates during
+    # The layers use fixed brush sizes and the same surface anchors during
     # focus pulls. Strength reveals larger color shapes without resizing a pattern.
     asset = load_asset()
-    definition = control(tree, scene, 'Stroke Definition', 'stroke_definition')
-    simplify = control(tree, scene, 'Shape Simplification', 'simplification')
-    style = control(tree, scene, 'Brush Style', 'brush_style')
-    low_texture = math(tree, 'Low Texture Preset', 'GREATER_THAN', style, 1.5)
+    stable = control(tree, scene, 'Stable Under Lighting', 'stable_lighting')
     definition_scale = math(tree, 'Low Texture Definition Reduction', 'MULTIPLY', low_texture, .55)
     definition_scale = math(tree, 'Stroke Definition Factor', 'SUBTRACT', 1.0, definition_scale)
     definition = math(tree, 'Preset Stroke Definition', 'MULTIPLY', definition, definition_scale)
@@ -313,7 +367,7 @@ def build(scene, tree, has_anchors, has_protected):
     fine_mapping = scaled_brush(tree, 'Fine', size, position, resolution)
     fine_radius = math(tree, 'Fine Color Radius', 'MULTIPLY', resolution, 3.0)
     fine_color = soften(tree, 'Fine Color Softening', fill.outputs[0], fine_radius)
-    fine = brush(tree, BRUSH_NODES[0], asset, fine_color, *fine_mapping, simplify, definition, pooling)
+    fine = brush(tree, BRUSH_NODES[0], asset, fine_color, *fine_mapping, simplify, definition, pooling, stable)
     put(tree, out['Stroke Pattern'], fine['Stroke Texture'])
 
     broad_reference = math(tree, 'Broad Stroke Size', 'MULTIPLY', size, 1.85)
@@ -325,11 +379,26 @@ def build(scene, tree, has_anchors, has_protected):
     broad_color = soften(tree, 'Broad Color Softening', fill.outputs[0],
                          math(tree, 'Scaled Broad Color Radius', 'MULTIPLY', broad_radius, resolution))
     broad_simplify = math(tree, 'Broad Shape Simplification', 'MULTIPLY', simplify, 5.5 / 3)
-    broad = brush(tree, BRUSH_NODES[1], asset, broad_color, *broad_mapping, broad_simplify, definition, pooling)
-    brush_style(tree, scene.surface_paint_dof.brush_style)
+    broad = brush(tree, BRUSH_NODES[1], asset, broad_color, *broad_mapping, broad_simplify, definition, pooling, stable)
     broad_weight = smooth(tree, 'Broader Shapes Farther from Focus', weight, .34, .92)
     layered = mix(tree, 'Fine to Broad Brushwork', broad_weight, fine['Image'], broad['Image'])
     painted = switch(tree, 'Skip Broad Brushwork at Low Amount', use_broad, fine['Image'], layered)
+
+    far_amount = control(tree, scene, 'Larger Far Strokes', 'far_strokes')
+    use_far = math(tree, 'Far Brushwork Enabled', 'GREATER_THAN', far_amount, 0.)
+    behind = math(tree, 'Behind Focus Plane', 'GREATER_THAN', signed, 0.)
+    distant = smooth(tree, 'Deep in Focus Falloff', focus, .50, 1.)
+    far_weight = math(tree, 'Far Side of Falloff', 'MULTIPLY', behind, distant)
+    far_weight = math(tree, 'Visible Far Brushwork', 'MULTIPLY', far_weight, far_amount)
+    far_reference = math(tree, 'Far Stroke Size', 'MULTIPLY', broad_reference, 1.8)
+    far_mapping = scaled_brush(tree, 'Far', far_reference, far_position, resolution)
+    # Keep this guide independent of the beauty (including the silhouette
+    # fill, which can change when a focus pull selects a different subject).
+    far = brush(tree, BRUSH_NODES[2], asset, broad_color, *far_mapping, broad_simplify, definition, pooling, True)
+    far_paint = mix(tree, 'Reveal Larger Far Strokes', far_weight, painted, far['Image'])
+    painted = switch(tree, 'Skip Far Brushwork at Zero', use_far, painted, far_paint)
+    brush_style(tree, scene.surface_paint_dof.brush_style)
+
     result = mix(tree, 'Paint Only Out-of-focus Surfaces', weight, beauty, painted)
     channels = node(tree, 'CompositorNodeSeparateColor', 'Original Alpha')
     put(tree, channels.inputs[0], beauty)
