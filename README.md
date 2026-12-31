@@ -8,6 +8,8 @@ For Cycles or Eevee with bokeh shapes and bloom, see [Stylized Depth of Field](h
 
 Grab the `surface_paint_dof` install ZIP from [Releases](https://github.com/bevelbug/surface-paint-dof/releases/latest). In Blender 5.2 or newer, open **Preferences → Get Extensions → Install from Disk** and choose the ZIP.
 
+[Surface Paint DOF on Gumroad](https://bevelbug.gumroad.com/l/surface-paint-dof)
+
 ## First render
 
 1. Use Cycles and set the camera’s focus distance or focus object.
