@@ -1,6 +1,6 @@
 # Surface Paint DOF
 
-A small Blender add-on by bevelbug for painterly depth of field in Cycles. It keeps the subject sharp and lets the rest of the shot fall away into brushwork as you pull focus.
+Surface Paint DOF is a free Blender Cycles add-on for painterly depth of field. It follows your camera focus, keeps the subject sharp, and anchors out-of-focus brushstrokes to the scene.
 
 For Cycles or Eevee with bokeh shapes and bloom, see [Stylized Depth of Field](https://github.com/bevelbug/blender-stylized-dof).
 
